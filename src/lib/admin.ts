@@ -23,7 +23,7 @@ export const ESTADOS = [
   { v: "registrada", t: "Pendiente" }, { v: "aprobada", t: "Aprobada" }, { v: "observada", t: "En observación" }, { v: "rechazada", t: "Rechazada" },
 ] as const;
 /** Se muestra pero no se elige: lo marca la propia persona al retirar su postulación. */
-const OTROS = [{ v: "retirada", t: "Retirada" }, { v: "valida", t: "Aprobada" }, { v: "finalista", t: "Aprobada" }, { v: "no_seleccionada", t: "Rechazada" }] as const;
+const OTROS = [{ v: "contactado", t: "Ya contactado" }, { v: "retirada", t: "Retirada" }, { v: "valida", t: "Aprobada" }, { v: "finalista", t: "Aprobada" }, { v: "no_seleccionada", t: "Rechazada" }] as const;
 export const ESTADOS_SPONSOR = [
   { v: "nuevo", t: "Nuevo" }, { v: "contactado", t: "Contactado" }, { v: "confirmado", t: "Confirmado" }, { v: "descartado", t: "Descartado" },
 ] as const;
@@ -31,6 +31,14 @@ export const ESTADOS_EXPERTO = [
   { v: "nuevo", t: "Nuevo" }, { v: "contactado", t: "Contactado" }, { v: "confirmado", t: "Confirmado" }, { v: "descartado", t: "Descartado" },
 ] as const;
 export const estadoTexto = (v: string) => [...ESTADOS, ...OTROS].find((e) => e.v === v)?.t ?? v;
+
+/**
+ * A las postulaciones individuales ya se les escribió por otro medio: el panel las muestra como «Ya contactado»,
+ * sin estado que elegir ni correos. Solo los equipos pasan por Pendiente / Aprobada / En observación / Rechazada.
+ * No cambia nada en la base de datos: es solo cómo se muestran.
+ */
+export const soloEquipos = (p: Post) => p.modo === "equipo";
+export const estadoDe = (p: Post) => (!soloEquipos(p) && p.estado !== "retirada" ? "contactado" : p.estado);
 
 export const fecha = (t?: Timestamp) => (t ? t.toDate().toLocaleString("es-PE", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 
@@ -52,8 +60,8 @@ export function filasPersonas(posts: Post[]): (string | number)[][] {
   for (const p of posts) {
     const n = 1 + (p.integrantes?.length ?? 0);
     const fecha = p.creadoEn ? p.creadoEn.toDate().toISOString() : "";
-    out.push([p.modo === "equipo" ? "Líder" : "Individual", p.nombre, p.correo, p.whatsapp, p.modo, p.nombreEquipo ?? "", n, estadoTexto(p.estado), fecha]);
-    (p.integrantes ?? []).forEach((m) => out.push(["Integrante", m.nombre, m.correo, m.whatsapp, p.modo, p.nombreEquipo ?? "", n, estadoTexto(p.estado), ""]));
+    out.push([p.modo === "equipo" ? "Líder" : "Individual", p.nombre, p.correo, p.whatsapp, p.modo, p.nombreEquipo ?? "", n, estadoTexto(estadoDe(p)), fecha]);
+    (p.integrantes ?? []).forEach((m) => out.push(["Integrante", m.nombre, m.correo, m.whatsapp, p.modo, p.nombreEquipo ?? "", n, estadoTexto(estadoDe(p)), ""]));
   }
   return out;
 }

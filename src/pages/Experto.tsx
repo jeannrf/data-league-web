@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router";
+import { JURADOS_ABIERTO } from "../config";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import Shell from "../components/Shell";
@@ -47,7 +49,30 @@ const textos = {
   },
 } as const;
 
+/** Aviso cuando ya se cerró la convocatoria de jurados. */
+function JuradosCerrado() {
+  return (
+    <Shell>
+      <div className="wrap grid min-h-[calc(100svh-12rem)] place-items-center py-10 md:py-16">
+        <div className="mx-auto max-w-2xl text-center">
+          <p className="text-[0.8rem] font-black uppercase tracking-[0.16em] text-primary-text">Convocatoria de jurados</p>
+          <h1 className="title h-xl mt-3">¡Hola!</h1>
+          <p className="mt-6 text-xl text-ink">Ya cerramos la convocatoria de jurados de Data League 2026, pero nos encantaría tenerte en la edición 2027.</p>
+          <p className="mt-4 text-xl text-soft">Síguenos en nuestras redes para enterarte de la siguiente convocatoria.</p>
+          <div className="mt-10 flex flex-wrap justify-center gap-3">
+            <Link to="/" className="btn no-underline">Volver al inicio</Link>          </div>
+        </div>
+      </div>
+    </Shell>
+  );
+}
+
 export default function Experto({ rol }: { rol: Rol }) {
+  if (rol === "jurado" && !JURADOS_ABIERTO) return <JuradosCerrado />;
+  return <FormExperto rol={rol} />;
+}
+
+function FormExperto({ rol }: { rol: Rol }) {
   const t = textos[rol];
   const schema = useMemo(() => expertoSchema(rol), [rol]);
   const { register, handleSubmit, watch, formState: { errors, isSubmitting } } = useForm<ExpertoForm, unknown, ExpertoData>({

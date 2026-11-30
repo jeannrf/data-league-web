@@ -376,6 +376,7 @@ a.logo-card:hover .logo-name, a.logo-card:focus-visible .logo-name { color: var(
 .pill-select.e-aprobada, .pill-select.e-valida, .pill-select.e-finalista { background: rgb(74 222 128 / 0.12); border-color: #4ade80; color: #4ade80; }
 .pill-select.e-observada { background: rgb(124 147 255 / 0.14); border-color: var(--color-primary-text); color: var(--color-primary-text); }
 .pill-select.e-rechazada, .pill-select.e-no_seleccionada { background: rgb(255 107 107 / 0.12); border-color: var(--color-danger); color: var(--color-danger); }
+.pill-select.e-contactado { background: rgb(148 163 184 / 0.1); border-color: var(--color-line); color: var(--color-muted); font-weight: 600; }
 .pill-select.e-retirada { background: rgb(244 114 182 / 0.12); border-color: #f472b6; color: #f472b6; }
 .pill-select:disabled { cursor: not-allowed; opacity: 1; }
 .adm-tag { display: inline-block; margin-top: 0.3rem; padding: 0.05rem 0.45rem; border: 1px solid #2dd4bf; border-radius: 2px; color: #2dd4bf; font-size: 0.75rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; }

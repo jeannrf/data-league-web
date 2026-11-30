@@ -8,6 +8,9 @@ export const ADMIN_EMAIL = "admin@dataleague.test";
 /** Postulación abierta. Las reglas de Firestore también lo comprueban (config/2026-uni). */
 export const POSTULACION_ABIERTA = true;
 
+/** Convocatoria de jurados. En false, /jurado muestra un aviso de cierre en lugar del formulario. */
+export const JURADOS_ABIERTO = false;
+
 /** 29/11/2026 23:59:59, hora de Perú (UTC−5). */
 export const FECHA_LIMITE = new Date("2026-11-29T23:59:59-05:00");
 

@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { arrayUnion, collection, doc, getDoc, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
+import { arrayUnion, collection, doc, getDoc, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
 import Shell from "../components/Shell";
 // El panel usa su propia sesión y su propia conexión (adminDb): la cuenta personal del navegador no cambia.
 import { adminDb as db, firebaseConfigured } from "../lib/firebase";
 import { entrarAdmin, salirAdmin, useAdminSession } from "../lib/adminSession";
 import { EDICION, eventos, type Jornada } from "../config";
-import { ESTADOS, ESTADOS_EXPERTO, ESTADOS_SPONSOR, descargarXlsx, estadoTexto, fecha, filasPersonas, type Post, type ExpertoDoc, type SponsorDoc } from "../lib/admin";
-import { avisoBase, correoConfigurado, enviarAviso, enviarCorreoEstado, personalizar, tieneCorreo } from "../lib/correo";
+import { ESTADOS, ESTADOS_EXPERTO, ESTADOS_SPONSOR, descargarXlsx, estadoDe, estadoTexto, soloEquipos, fecha, filasPersonas, type Post, type ExpertoDoc, type SponsorDoc } from "../lib/admin";
+import { avisoBase, correoConfigurado, enviarAviso, enviarCorreoEstado, pausa, personalizar, redactar, tieneCorreo, type EstadoConCorreo } from "../lib/correo";
 import { tiposApoyo } from "../lib/sponsor";
 import { aniosExperiencia, areasMentor, coleccion, disponibilidades, rolesPrevios, type Rol } from "../lib/experto";
 import type { Inscripcion } from "../lib/eventos";
@@ -33,62 +33,71 @@ function Mensaje({ texto }: { texto: string }) {
   );
 }
 
-/* ---------- cambio de estado (con correo opcional) ---------- */
-function CambioEstado({ items, nuevo, onClose, onDone }: { items: Post[]; nuevo: string; onClose: () => void; onDone: (msg: string) => void }) {
+/* ---------- envío de correos por estado (siempre lo confirma un admin) ---------- */
+/** true si a esa postulación ya se le envió el correo de su estado actual. */
+const avisada = (p: Post) => p.correoEstado === p.estado;
+
+function EnviarCorreos({ items, estado, onClose, onDone }: { items: Post[]; estado: EstadoConCorreo; onClose: () => void; onDone: (msg: string) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const conCorreo = tieneCorreo(nuevo);
-  const [enviar, setEnviar] = useState(conCorreo && correoConfigurado);
   const [nota, setNota] = useState("");
+  const [reenviar, setReenviar] = useState(items.length === 1);   // una sola: el admin la eligió a propósito
   const [busy, setBusy] = useState(false);
   const [progreso, setProgreso] = useState("");
+  const [ver, setVer] = useState(false);
   useEffect(() => { ref.current?.showModal(); }, []);
 
+  /** En observación el mensaje es obligatorio: es lo que el equipo tiene que corregir. null = no aplica. */
+  const falta = estado === "observada" ? nota.trim() : null;
+  const yaAvisadas = items.filter(avisada).length;
+  const destino = reenviar ? items : items.filter((p) => !avisada(p));
+  const equipos = destino.filter((p) => p.modo === "equipo").length;
+  const muestra = destino[0] ?? items[0];
+  const vista = muestra ? redactar(muestra, estado, nota) : null;
+  const titulo = items.length === 1 ? `Enviar correo de «${estadoTexto(estado)}»` : `Enviar correos a ${({ aprobada: "aprobados", observada: "observados", rechazada: "rechazados" })[estado]}`;
+
   async function confirmar() {
-    if (!db) return;
+    if (!db || !destino.length) return;
     const firestore = db;
     setBusy(true);
-    for (let i = 0; i < items.length; i += 400) {
-      const b = writeBatch(firestore);
-      items.slice(i, i + 400).forEach((p) => b.update(doc(firestore, "postulaciones", p.id), { estado: nuevo, actualizadoEn: serverTimestamp() }));
-      await b.commit();
-    }
     let ok = 0; const fallos: string[] = [];
-    if (enviar && tieneCorreo(nuevo)) {
-      for (const [i, p] of items.entries()) {
-        setProgreso(`Enviando correos… ${i + 1} de ${items.length}`);
-        const err = await enviarCorreoEstado(p, nuevo, nota);
-        if (err) fallos.push(`${p.correo} (${err})`);
-        else { ok++; await updateDoc(doc(firestore, "postulaciones", p.id), { correoEstado: nuevo, correoEnviadoEn: serverTimestamp() }).catch(() => undefined); }
-        if (i < items.length - 1) await new Promise((r) => setTimeout(r, 700));   // el plan gratuito de EmailJS limita la velocidad
-      }
+    for (const [i, p] of destino.entries()) {
+      setProgreso(`Enviando… ${i + 1} de ${destino.length} ${destino.length === 1 ? "postulación" : "postulaciones"}`);
+      if (i) await pausa();
+      const err = await enviarCorreoEstado(p, estado, nota);
+      if (err) fallos.push(`${p.correo} (${err})`);
+      else { ok++; await updateDoc(doc(firestore, "postulaciones", p.id), { correoEstado: estado, correoEnviadoEn: serverTimestamp() }).catch(() => undefined); }
     }
-    const base = `${items.length} postulación(es) pasaron a «${estadoTexto(nuevo)}».`;
-    onDone(enviar ? `${base} Correos enviados: ${ok}${fallos.length ? `. No se pudieron enviar ${fallos.length}: ${fallos.join("; ")}` : "."}` : base);
+    onDone(`Correos de «${estadoTexto(estado)}»: ${ok} de ${destino.length} postulación(es) avisadas${fallos.length ? `. No se pudieron enviar ${fallos.length}: ${fallos.join("; ")}` : "."}`);
     setBusy(false);
     onClose();
   }
 
   return (
-    <dialog ref={ref} className="auth-modal" aria-labelledby="ce-t" onClose={onClose} onClick={(e) => { if (e.target === ref.current && !busy) onClose(); }}>
+    <dialog ref={ref} className="auth-modal" aria-labelledby="ec-t" onClose={onClose} onClick={(e) => { if (e.target === ref.current && !busy) onClose(); }}>
       <div className="auth-box">
-        <h2 id="ce-t" className="title text-2xl">Pasar a «{estadoTexto(nuevo)}»</h2>
-        <p className="mt-3 text-ink">{items.length === 1 ? items[0].nombre : `${items.length} postulaciones seleccionadas`}</p>
-        {conCorreo && (
-          <div className="mt-5 grid gap-3">
-            <label className="check"><input type="checkbox" checked={enviar} disabled={!correoConfigurado || busy} onChange={(e) => setEnviar(e.target.checked)} /><span>Enviar correo a {items.length === 1 ? items[0].correo : "cada persona que lidera o postula"}</span></label>
-            {!correoConfigurado && <p className="text-[0.9rem] text-muted">Los correos no están configurados (EmailJS). El estado se cambia igual; mira docs/firebase-setup.md para activarlos.</p>}
-            {enviar && (
-              <div className="field">
-                <label htmlFor="ce-nota">Mensaje para la persona (opcional)</label>
-                <p className="hint" id="ce-hint">{nuevo === "aprobada" ? "Se agrega al final del correo." : "Explica qué hay que corregir o el motivo. Se agrega al correo."}</p>
-                <textarea id="ce-nota" className="area" rows={4} aria-describedby="ce-hint" value={nota} onChange={(e) => setNota(e.target.value)} />
-              </div>
-            )}
+        <h2 id="ec-t" className="title text-2xl">{titulo}</h2>
+        {items.length === 1
+          ? <p className="mt-3 text-ink">{items[0].modo === "equipo" ? `${items[0].nombreEquipo || "Equipo sin nombre"}: se envía a quien lidera, ${items[0].nombre} (${items[0].correo}).` : `${items[0].nombre} (${items[0].correo})`}</p>
+          : <p className="mt-3 text-ink">{destino.length ? `${destino.length} postulación(es) (${equipos} equipo(s), ${destino.length - equipos} individual(es)): un correo a cada líder o persona que postuló.` : "No queda ninguna por avisar."}</p>}
+        {yaAvisadas > 0 && (
+          <label className="check mt-4"><input type="checkbox" checked={reenviar} disabled={busy} onChange={(e) => setReenviar(e.target.checked)} />
+            <span>{items.length === 1 ? "Ya se le envió este correo. Enviarlo otra vez" : `Incluir ${yaAvisadas} que ya recibieron este correo`}</span></label>
+        )}
+        {!correoConfigurado && <p className="err mt-4">Los correos no están configurados (EmailJS). Mira docs/firebase-setup.md.</p>}
+        <div className="field mt-5">
+          <label htmlFor="ec-nota">{falta !== null ? "Qué debe corregir el equipo (obligatorio)" : "Mensaje adicional (opcional)"}</label>
+          <p className="hint" id="ec-hint">{estado === "observada" ? "Explica qué hay que corregir. Se agrega al final del correo." : "Se agrega al final del correo."}{items.length > 1 ? " Es el mismo para todos." : ""}</p>
+          <textarea id="ec-nota" className="area" rows={3} aria-describedby="ec-hint" value={nota} disabled={busy} onChange={(e) => setNota(e.target.value)} />
+        </div>
+        {vista && (
+          <div className="mt-4">
+            <button type="button" className="adm-msg-more mt-0" aria-expanded={ver} onClick={() => setVer(!ver)}>{ver ? "Ocultar vista previa" : "Ver vista previa del correo"}</button>
+            {ver && <div className="mt-2 rounded-lg border border-line p-4 text-[0.95rem]"><p className="font-bold text-ink">{vista.subject}</p><p className="mt-2 whitespace-pre-line text-soft">{vista.message}</p></div>}
           </div>
         )}
         {progreso && busy && <p role="status" className="mt-4 text-soft">{progreso}</p>}
         <div className="mt-6 flex flex-wrap gap-3">
-          <button type="button" className="btn" disabled={busy} onClick={() => void confirmar()}>{busy ? "Guardando…" : enviar && conCorreo ? "Cambiar y enviar correo" : "Cambiar estado"}</button>
+          <button type="button" className="btn" disabled={busy || !destino.length || !correoConfigurado || falta === ""} onClick={() => void confirmar()}>{busy ? "Enviando…" : `Enviar ${destino.length} correo(s)`}</button>
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>Cancelar</button>
         </div>
       </div>
@@ -97,7 +106,7 @@ function CambioEstado({ items, nuevo, onClose, onDone }: { items: Post[]; nuevo:
 }
 
 /* ---------- ficha de una postulación ---------- */
-function Ficha({ p, onClose, onCambiar }: { p: Post; onClose: () => void; onCambiar: (nuevo: string) => void }) {
+function Ficha({ p, onClose, onCambiar, onCorreo }: { p: Post; onClose: () => void; onCambiar: (nuevo: string) => void; onCorreo: () => void }) {
   const { user } = useAdminSession();
   const ref = useRef<HTMLDialogElement>(null);
   const [notas, setNotas] = useState("");
@@ -122,12 +131,15 @@ function Ficha({ p, onClose, onCambiar }: { p: Post; onClose: () => void; onCamb
         <p className="mt-1 text-muted">{p.modo === "equipo" ? `Equipo de ${1 + (p.integrantes?.length ?? 0)} personas` : "Postulación individual"} · registrada {fecha(p.creadoEn)}{p.editadoEn && <> · <span className="adm-tag">Editado</span> {fecha(p.editadoEn)}</>}</p>
         <div className="mt-6 grid gap-2">
           <label htmlFor="estado-sel" className="font-bold text-ink">Estado</label>
-          <select id="estado-sel" className="adm-input" disabled={p.estado === "retirada"} value={ESTADOS.some((e) => e.v === p.estado) ? p.estado : ""} onChange={(e) => { if (e.target.value && e.target.value !== p.estado) onCambiar(e.target.value); }}>
-            {!ESTADOS.some((e) => e.v === p.estado) && <option value="">{estadoTexto(p.estado)}</option>}
+          <select id="estado-sel" className="adm-input" disabled={p.estado === "retirada" || !soloEquipos(p)} value={soloEquipos(p) && ESTADOS.some((e) => e.v === p.estado) ? p.estado : ""} onChange={(e) => { if (e.target.value && e.target.value !== p.estado) onCambiar(e.target.value); }}>
+            {(!soloEquipos(p) || !ESTADOS.some((e) => e.v === p.estado)) && <option value="">{estadoTexto(estadoDe(p))}</option>}
             {ESTADOS.map((e) => <option key={e.v} value={e.v}>{e.t}</option>)}
           </select>
           {p.estado === "retirada" && <p className="text-[0.9rem] text-muted">La retiró quien postuló; el estado ya no se puede cambiar.</p>}
-          {p.correoEstado && <p className="text-[0.9rem] text-muted">Último correo: «{estadoTexto(p.correoEstado)}», {fecha(p.correoEnviadoEn)}.</p>}
+          {!soloEquipos(p) && p.estado !== "retirada" && <p className="text-[0.9rem] text-muted">A las postulaciones individuales ya se les escribió por otro medio: no tienen estado que elegir ni correo que enviar.</p>}
+          {!soloEquipos(p) ? null : p.correoEstado
+            ? <p className="text-[0.9rem] text-muted">Último correo: «{estadoTexto(p.correoEstado)}», {fecha(p.correoEnviadoEn)}.{!avisada(p) && tieneCorreo(p.estado) ? " Aún no se le envió el de su estado actual." : ""}</p>
+            : tieneCorreo(p.estado) && <p className="text-[0.9rem] text-muted">Todavía no se le envió ningún correo.</p>}
         </div>
         <dl className="summary mt-6">
           {p.modo === "equipo" && row("Nombre del equipo", p.nombreEquipo)}
@@ -138,7 +150,13 @@ function Ficha({ p, onClose, onCambiar }: { p: Post; onClose: () => void; onCamb
         <div className="mt-6 grid gap-2">
           <label htmlFor="notas" className="font-bold text-ink">Notas internas (solo admins)</label>
           <textarea id="notas" className="area" rows={3} value={notas} onChange={(e) => setNotas(e.target.value)} />
-          <div className="flex items-center gap-4"><button type="button" className="btn btn-ghost" onClick={() => void guardarNotas()}>Guardar notas</button>{msg && <span role="status" className="text-soft">{msg}</span>}</div>
+          <div className="flex flex-wrap items-center gap-4">
+            <button type="button" className="btn btn-ghost" onClick={() => void guardarNotas()}>Guardar notas</button>
+            {soloEquipos(p) && <button type="button" className="btn" disabled={!tieneCorreo(p.estado)} title={tieneCorreo(p.estado) ? undefined : "Primero cámbiala a Aprobada, En observación o Rechazada."} onClick={onCorreo}>
+              {tieneCorreo(p.estado) ? `Enviar correo «${estadoTexto(p.estado)}» al líder` : "Enviar correo"}
+            </button>}
+            {msg && <span role="status" className="text-soft">{msg}</span>}
+          </div>
         </div>
       </div>
     </dialog>
@@ -152,13 +170,13 @@ function Postulaciones({ posts }: { posts: Post[] }) {
   const [fEstado, setFEstado] = useState("");
   const [open, setOpen] = useState<Post | null>(null);
   const [msg, setMsg] = useState("");
-  const [cambio, setCambio] = useState<{ items: Post[]; nuevo: string } | null>(null);
+  const [correo, setCorreo] = useState<{ items: Post[]; estado: EstadoConCorreo } | null>(null);
 
   const lista = useMemo(() => {
     const t = q.trim().toLowerCase();
     return posts.filter((p) => {
       if (fModo && p.modo !== fModo) return false;
-      if (fEstado && p.estado !== fEstado) return false;
+      if (fEstado && estadoDe(p) !== fEstado) return false;
       if (!t) return true;
       const hay = [p.nombre, p.nombreEquipo ?? "", p.correo, p.whatsapp, ...(p.integrantes ?? []).flatMap((m) => [m.nombre, m.correo, m.whatsapp])].join(" ").toLowerCase();
       return hay.includes(t);
@@ -169,12 +187,14 @@ function Postulaciones({ posts }: { posts: Post[] }) {
   const equipos = posts.filter((p) => p.modo === "equipo").length;
   const openFresh = open ? posts.find((p) => p.id === open.id) ?? open : null;
 
-  /** Los estados que avisan por correo abren la ventana de confirmación; «Pendiente» se guarda directo. */
+  /** Cambiar el estado solo lo guarda: los correos se envían aparte, con los botones de envío. */
   function cambiarEstado(p: Post, nuevo: string) {
-    if (!nuevo || nuevo === p.estado) return;
-    if (tieneCorreo(nuevo)) setCambio({ items: [p], nuevo });
-    else if (db) void updateDoc(doc(db, "postulaciones", p.id), { estado: nuevo, actualizadoEn: serverTimestamp() }).catch(() => setMsg("No se pudo cambiar el estado."));
+    if (!nuevo || nuevo === p.estado || !soloEquipos(p) || !db) return;
+    void updateDoc(doc(db, "postulaciones", p.id), { estado: nuevo, actualizadoEn: serverTimestamp() }).catch(() => setMsg("No se pudo cambiar el estado."));
   }
+  // «En observación» no va aquí: cada equipo tiene una observación distinta, así que se envía uno por uno desde su Info.
+  const ENVIOS: { estado: EstadoConCorreo; t: string }[] = [{ estado: "aprobada", t: "aprobados" }, { estado: "rechazada", t: "rechazados" }];
+  const porAvisar = (e: EstadoConCorreo) => posts.filter((p) => soloEquipos(p) && p.estado === e && !avisada(p)).length;
 
   async function exportar() {
     try { await descargarXlsx(`postulaciones-${EDICION}.xlsx`, filasPersonas(lista), "Postulaciones"); }
@@ -188,7 +208,7 @@ function Postulaciones({ posts }: { posts: Post[] }) {
         <div><b>{personas}</b><span>personas</span></div>
         <div><b>{equipos}</b><span>equipos</span></div>
         <div><b>{posts.length - equipos}</b><span>individuales</span></div>
-        <div><b>{posts.filter((p) => p.estado === "registrada").length}</b><span>pendientes</span></div>
+        <div><b>{posts.filter((p) => soloEquipos(p) && p.estado === "registrada").length}</b><span>equipos pendientes</span></div>
         <button type="button" className="btn btn-ghost adm-btn ml-auto self-center" onClick={() => void exportar()}>Exportar XLSX</button>
       </div>
 
@@ -199,7 +219,19 @@ function Postulaciones({ posts }: { posts: Post[] }) {
           <button type="button" aria-pressed={fModo === "equipo"} className={`btn adm-btn${fModo === "equipo" ? "" : " btn-ghost"}`} onClick={() => setFModo("equipo")}>Equipo ({equipos})</button>
           <button type="button" aria-pressed={fModo === "individual"} className={`btn adm-btn${fModo === "individual" ? "" : " btn-ghost"}`} onClick={() => setFModo("individual")}>Individual ({posts.length - equipos})</button>
         </div>
-        <select className="adm-input" aria-label="Filtrar por estado" value={fEstado} onChange={(e) => setFEstado(e.target.value)}><option value="">Todos los estados</option>{ESTADOS.map((e) => <option key={e.v} value={e.v}>{e.t}</option>)}<option value="retirada">Retirada</option></select>
+        <select className="adm-input" aria-label="Filtrar por estado" value={fEstado} onChange={(e) => setFEstado(e.target.value)}><option value="">Todos los estados</option>{ESTADOS.map((e) => <option key={e.v} value={e.v}>{e.t}</option>)}<option value="contactado">Ya contactado (individuales)</option><option value="retirada">Retirada</option></select>
+      </div>
+      <div className="adm-bar" role="group" aria-label="Enviar correos por estado">
+        <span className="text-soft">Correos a líderes de equipo (nada se envía al cambiar el estado):</span>
+        {ENVIOS.map(({ estado, t }) => {
+          const todas = posts.filter((p) => soloEquipos(p) && p.estado === estado);
+          const n = porAvisar(estado);
+          return (
+            <button key={estado} type="button" className={`btn adm-btn${n ? "" : " btn-ghost"}`} disabled={!todas.length} title={todas.length ? `${n} sin avisar de ${todas.length}` : `No hay postulaciones en «${estadoTexto(estado)}».`} onClick={() => setCorreo({ items: todas, estado })}>
+              Enviar a {t} ({n})
+            </button>
+          );
+        })}
       </div>
       {msg && <p role="status" className="mb-3 text-ink">{msg}</p>}
 
@@ -216,10 +248,11 @@ function Postulaciones({ posts }: { posts: Post[] }) {
                 <td>{p.correo}</td>
                 <td>{p.whatsapp}</td>
                 <td>
-                  <select className={`adm-input pill-select e-${p.estado}`} aria-label={`Estado de ${p.nombreEquipo || p.nombre}`} disabled={p.estado === "retirada"} title={p.estado === "retirada" ? "La retiró quien postuló; no se puede cambiar." : undefined} value={ESTADOS.some((e) => e.v === p.estado) ? p.estado : ""} onChange={(e) => cambiarEstado(p, e.target.value)}>
-                    {!ESTADOS.some((e) => e.v === p.estado) && <option value="">{estadoTexto(p.estado)}</option>}
+                  <select className={`adm-input pill-select e-${estadoDe(p)}`} aria-label={`Estado de ${p.nombreEquipo || p.nombre}`} disabled={p.estado === "retirada" || !soloEquipos(p)} title={p.estado === "retirada" ? "La retiró quien postuló; no se puede cambiar." : !soloEquipos(p) ? "A los individuales ya se les escribió por otro medio." : undefined} value={soloEquipos(p) && ESTADOS.some((e) => e.v === p.estado) ? p.estado : ""} onChange={(e) => cambiarEstado(p, e.target.value)}>
+                    {(!soloEquipos(p) || !ESTADOS.some((e) => e.v === p.estado)) && <option value="">{estadoTexto(estadoDe(p))}</option>}
                     {ESTADOS.map((e) => <option key={e.v} value={e.v}>{e.t}</option>)}
                   </select>
+                  {soloEquipos(p) && tieneCorreo(p.estado) && <><br /><span className="text-[0.85rem] text-muted">{avisada(p) ? "✓ Correo enviado" : "Sin correo"}</span></>}
                 </td>
                 <td>{fecha(p.creadoEn)}{p.editadoEn && <><br /><span className="adm-tag" title={`Editada por quien postuló el ${fecha(p.editadoEn)}`}>Editado</span></>}</td>
                 <td><button type="button" className="btn btn-ghost adm-btn" aria-label={`Ver info de ${p.nombreEquipo || p.nombre}`} onClick={() => setOpen(p)}>Info</button></td>
@@ -229,8 +262,8 @@ function Postulaciones({ posts }: { posts: Post[] }) {
           </tbody>
         </table>
       </div>
-      {openFresh && !cambio && <Ficha p={openFresh} onClose={() => setOpen(null)} onCambiar={(nuevo) => setCambio({ items: [openFresh], nuevo })} />}
-      {cambio && <CambioEstado items={cambio.items} nuevo={cambio.nuevo} onClose={() => setCambio(null)} onDone={(m) => { setMsg(m); setOpen(null); }} />}
+      {openFresh && !correo && <Ficha p={openFresh} onClose={() => setOpen(null)} onCambiar={(nuevo) => cambiarEstado(openFresh, nuevo)} onCorreo={() => { if (soloEquipos(openFresh) && tieneCorreo(openFresh.estado)) setCorreo({ items: [openFresh], estado: openFresh.estado }); }} />}
+      {correo && <EnviarCorreos items={correo.items} estado={correo.estado} onClose={() => setCorreo(null)} onDone={setMsg} />}
     </div>
   );
 }

@@ -12,25 +12,30 @@ export const correoConfigurado = Boolean(SERVICE && TEMPLATE && KEY);
 export type EstadoConCorreo = "aprobada" | "observada" | "rechazada";
 export const tieneCorreo = (e: string): e is EstadoConCorreo => e === "aprobada" || e === "observada" || e === "rechazada";
 
-const equipoTxt = (p: Post) => (p.modo === "equipo" ? " con tu equipo" : "");
+/** Nombre del equipo entre comillas, o «tu equipo» si no lo pusieron. */
+const elEquipo = (p: Post) => (p.nombreEquipo?.trim() ? `tu equipo «${p.nombreEquipo.trim()}»` : "tu equipo");
 
-/** Texto del correo según el nuevo estado. Texto plano: la plantilla de EmailJS lo imprime tal cual. */
+/**
+ * Texto del correo según el estado. Distingue equipo e individual. Texto plano: la plantilla de EmailJS lo imprime tal cual.
+ */
 export function redactar(p: Post, estado: EstadoConCorreo, nota: string) {
-  const hola = `Hola ${p.nombre.split(" ")[0]},`;
-  const extra = nota.trim() ? `\n\nMensaje del equipo organizador:\n${nota.trim()}` : "";
+  const equipo = p.modo === "equipo";
+  const primer = p.nombre.trim().split(/\s+/)[0] || "";
+  const hola = primer ? `Hola ${primer},` : "Hola,";
+  const extra = nota.trim() ? `\n\n${estado === "observada" ? "Lo que hay que revisar o corregir" : "Mensaje del equipo organizador"}:\n${nota.trim()}` : "";
   const contacto = CONTACTO ? `\n\nSi tienes dudas, escríbenos a ${CONTACTO} o responde este correo.` : "\n\nSi tienes dudas, responde este correo.";
   const firma = "\n\nEquipo Data League\nAprende. Demuestra. Conecta.";
   if (estado === "aprobada") return {
-    subject: "Tu postulación a Data League fue aprobada",
-    message: `${hola}\n\n¡Buenas noticias! Tu postulación a Data League 2026${equipoTxt(p)} fue aprobada. Te contaremos los siguientes pasos por este medio.${extra}${contacto}${firma}`,
+    subject: equipo ? "¡Felicidades! Tu equipo fue aprobado en Data League 2026" : "¡Felicidades! Tu postulación a Data League 2026 fue aprobada",
+    message: `${hola}\n\n¡Felicidades! ${equipo ? `${elEquipo(p).replace(/^t/, "T")} ha sido aprobado` : "Tu postulación ha sido aprobada"} para participar en Data League 2026.\n\nMuy pronto te escribiremos por este medio con los siguientes pasos: fechas, horarios y cómo empieza la competencia. ¡Nos vemos en la liga!${extra}${contacto}${firma}`,
   };
   if (estado === "observada") return {
-    subject: "Tu postulación a Data League tiene observaciones",
-    message: `${hola}\n\nRevisamos tu postulación a Data League 2026${equipoTxt(p)} y tiene observaciones: hay datos por revisar o corregir antes de poder aprobarla.${extra}${contacto}${firma}`,
+    subject: equipo ? "La postulación de tu equipo a Data League 2026 tiene observaciones" : "Tu postulación a Data League 2026 tiene observaciones",
+    message: `${hola}\n\nRevisamos ${equipo ? `la postulación de ${elEquipo(p)}` : "tu postulación"} a Data League 2026 y encontramos algunos datos por revisar o corregir antes de poder aprobarla.\n\nPuedes revisarla y editarla en ${SITIO}/mi-postulacion${equipo ? " (quien lidera el equipo es quien puede editarla)" : ""}.${extra}${contacto}${firma}`,
   };
   return {
-    subject: "Resultado de tu postulación a Data League",
-    message: `${hola}\n\nGracias por postular a Data League 2026${equipoTxt(p)}. En esta ocasión tu postulación no fue aprobada.${extra}${contacto}${firma}`,
+    subject: "Resultado de tu postulación a Data League 2026",
+    message: `${hola}\n\nMuchas gracias por tu interés y por el tiempo que ${equipo ? `dedicaron a postular con ${elEquipo(p)}` : "dedicaste a postular"} a Data League 2026.\n\nDespués de revisar las postulaciones, en esta ocasión no podemos continuar con ${equipo ? "el proceso de tu equipo" : "tu proceso"}. Te invitamos a seguir aprendiendo con nosotros en las jornadas abiertas y a postular en una próxima edición.${extra}${contacto}${firma}`,
   };
 }
 
@@ -56,11 +61,14 @@ async function enviar(to_email: string, to_name: string, subject: string, messag
   } catch { return "Sin conexión."; }
 }
 
-/** Envía el correo de cambio de estado de una postulación. */
+/** Envía el correo de su estado a una postulación: solo a quien lidera el equipo o postula. Devuelve null si salió bien, o el motivo del error. */
 export async function enviarCorreoEstado(p: Post, estado: EstadoConCorreo, nota: string): Promise<string | null> {
   const { subject, message } = redactar(p, estado, nota);
   return enviar(p.correo, p.nombre, subject, message, aHtml(message));
 }
+
+/** El plan gratuito de EmailJS limita la velocidad: se espera un poco entre correo y correo. */
+export const pausa = () => new Promise((r) => setTimeout(r, 700));
 
 /* ---------- avisos a quienes se inscribieron en una jornada ---------- */
 
