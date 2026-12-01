@@ -220,6 +220,53 @@ service cloud.firestore {
       allow update: if isAdmin();
     }
 
+    // ---------- Elección de track («Juegos del hambre»): primero que llega, primero que elige ----------
+    // Solo líderes de equipos aprobados, una sola vez, desde la hora de apertura y mientras queden cupos.
+    // cupos/{track}.ocupados y eleccionesTrack/{uid} se escriben en la misma transacción: cada regla verifica la otra.
+    function cfgTrack() {
+      let cfg = /databases/$(database)/documents/config/2026-uni;
+      return exists(cfg) ? get(cfg).data : {};
+    }
+    // Apertura: 01/12/2026 12:30 hora de Perú (UTC-5) = 17:30 UTC. Se puede mover con config.eleccionTrackDesde.
+    function eleccionAbierta() {
+      let c = cfgTrack();
+      return request.time >= c.get('eleccionTrackDesde', timestamp.date(2026, 12, 1) + duration.value(1050, 'm'))
+        && c.get('eleccionTrackCerrada', false) != true;
+    }
+    function cupoTrack() { return cfgTrack().get('cupoTrack', 23); }   // 67 equipos ÷ 3 retos
+    function trackValido(t) { return t in ['1', '2', '3']; }   // los tres retos
+    function cupoPath(t) { return /databases/$(database)/documents/eleccionCupos/$(t); }
+    function ocupadosAntes(t) { return exists(cupoPath(t)) ? get(cupoPath(t)).data.ocupados : 0; }
+    function esLiderAprobado() {
+      let p = /databases/$(database)/documents/postulaciones/$(request.auth.uid);
+      return exists(p) && get(p).data.modo == 'equipo' && get(p).data.estado == 'aprobada';
+    }
+
+    match /eleccionesTrack/{uid} {
+      allow read: if signedIn() || isAdmin();
+      allow create: if signedIn() && request.auth.uid == uid
+        && eleccionAbierta() && esLiderAprobado()
+        && request.resource.data.keys().hasOnly(['uid', 'track', 'nombreEquipo', 'creadoEn'])
+        && request.resource.data.uid == uid
+        && trackValido(request.resource.data.track)
+        && request.resource.data.nombreEquipo == get(/databases/$(database)/documents/postulaciones/$(uid)).data.nombreEquipo
+        && request.resource.data.creadoEn == request.time
+        && getAfter(cupoPath(request.resource.data.track)).data.ocupados == ocupadosAntes(request.resource.data.track) + 1
+        && getAfter(cupoPath(request.resource.data.track)).data.ocupados <= cupoTrack();
+      allow update, delete: if isAdmin();
+    }
+
+    match /eleccionCupos/{track} {
+      allow read: if true;
+      // Solo sube de uno en uno, y solo junto con la elección (nueva) de quien escribe para ese mismo track.
+      allow create, update: if signedIn() && trackValido(track)
+        && request.resource.data.keys().hasOnly(['ocupados'])
+        && request.resource.data.ocupados == ocupadosAntes(track) + 1
+        && !exists(/databases/$(database)/documents/eleccionesTrack/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/eleccionesTrack/$(request.auth.uid)).data.track == track;
+      allow write: if isAdmin();
+    }
+
     match /notasAdmin/{id} {
       allow read, write: if isAdmin();
     }

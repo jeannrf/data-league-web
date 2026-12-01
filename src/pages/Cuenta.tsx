@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { doc, getDoc } from "firebase/firestore";
 import Shell from "../components/Shell";
 import AuthModal from "../components/AuthModal";
+import BotonTrack from "../components/BotonTrack";
 import { useAuth } from "../lib/auth";
 import { db, firebaseConfigured } from "../lib/firebase";
 import { eventos, POSTULACION_ABIERTA } from "../config";
@@ -56,7 +57,10 @@ export default function Cuenta() {
                   : estado ? (<>
                       <p className="mt-5"><span className={`acc-chip acc-${estado}`}>{estadoTexto(estado)}</span></p>
                       <p className="mt-3 text-soft">Aquí puedes revisar los datos de tu equipo y el avance de tu postulación.</p>
-                      <Link to="/mi-postulacion" className="btn btn-ghost mt-auto no-underline">Ver mi postulación</Link>
+                      <div className="mt-auto flex flex-wrap gap-3 pt-6">
+                        <BotonTrack conContador />
+                        <Link to="/mi-postulacion" className="btn btn-ghost no-underline">Ver mi postulación</Link>
+                      </div>
                     </>)
                     : (<>
                       <p className="mt-5 text-soft">Todavía no postulaste a la liga. Postula a tu equipo antes del 29 de noviembre.</p>

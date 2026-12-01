@@ -306,3 +306,74 @@ test("cada quien ve solo sus inscripciones; el admin ve todas", async () => {
   await assertSucceeds(getDocs(collection(env.authenticatedContext("adm", ADM).firestore(), "inscripciones")));
 });
 assert.ok(true);
+
+// ---------- Elección de track («Juegos del hambre») ----------
+import { runTransaction, Timestamp } from "firebase/firestore";
+async function prepTrack(cfg: Record<string, unknown>, posts: [string, Record<string, unknown>][]) {
+  await env.withSecurityRulesDisabled(async (c) => {
+    const f = c.firestore();
+    await setDoc(doc(f, "config", "2026-uni"), cfg);
+    for (const [uid, d] of posts) await setDoc(doc(f, "postulaciones", uid), d);
+  });
+}
+const abierto = { eleccionTrackDesde: Timestamp.fromMillis(Date.now() - 60_000), cupoTrack: 1 };
+/** Lo mismo que hace la app: sube el contador y guarda la elección en una transacción. */
+function elegir(uid: string, track: string, nombreEquipo = "Los Datos") {
+  const f = env.authenticatedContext(uid, { email: `${uid}@correo.pe` }).firestore();
+  return runTransaction(f, async (tx) => {
+    const c = await tx.get(doc(f, "eleccionCupos", track));
+    tx.set(doc(f, "eleccionCupos", track), { ocupados: (c.exists() ? c.data().ocupados : 0) + 1 });
+    tx.set(doc(f, "eleccionesTrack", uid), { uid, track, nombreEquipo, creadoEn: serverTimestamp() });
+  });
+}
+
+test("track: un líder aprobado elige cuando abre; no puede elegir dos veces", async () => {
+  await prepTrack({ ...abierto, cupoTrack: 3 }, [["u1", base({ estado: "aprobada" })]]);
+  await assertSucceeds(elegir("u1", "1"));
+  await assertFails(elegir("u1", "2"));
+});
+test("track: antes de la hora, con cupo 0 o cerrada, nadie elige", async () => {
+  await prepTrack({ eleccionTrackDesde: Timestamp.fromMillis(Date.now() + 3_600_000), cupoTrack: 3 }, [["u1", base({ estado: "aprobada" })]]);
+  await assertFails(elegir("u1", "1"));
+  await prepTrack({ eleccionTrackDesde: abierto.eleccionTrackDesde, cupoTrack: 0 }, []);
+  await assertFails(elegir("u1", "1"));
+  await prepTrack({ ...abierto, eleccionTrackCerrada: true }, []);
+  await assertFails(elegir("u1", "1"));
+});
+test("track: pendiente, individual o sin postulación no pueden elegir", async () => {
+  await prepTrack(abierto, [["u1", base()], ["u2", individual({ uid: "u2", estado: "aprobada" })]]);
+  await assertFails(elegir("u1", "1"));
+  await assertFails(elegir("u2", "1", undefined as unknown as string));
+  await assertFails(elegir("u3", "1"));
+});
+test("track: cuando se llena el cupo, el siguiente no entra; otro track sí", async () => {
+  await prepTrack(abierto, [["u1", base({ estado: "aprobada" })], ["u2", base({ uid: "u2", estado: "aprobada", nombreEquipo: "Otro" })]]);
+  await assertSucceeds(elegir("u1", "3"));
+  await assertFails(elegir("u2", "3", "Otro"));
+  await assertSucceeds(elegir("u2", "1", "Otro"));
+});
+test("track: no se puede inflar el contador, mentir el nombre del equipo ni elegir sin contar", async () => {
+  await prepTrack({ ...abierto, cupoTrack: 5 }, [["u1", base({ estado: "aprobada" })]]);
+  const f = env.authenticatedContext("u1", { email: "u1@correo.pe" }).firestore();
+  await assertFails(setDoc(doc(f, "eleccionCupos", "1"), { ocupados: 5 }));
+  await assertFails(setDoc(doc(f, "eleccionesTrack", "u1"), { uid: "u1", track: "1", nombreEquipo: "Los Datos", creadoEn: serverTimestamp() }));
+  await assertFails(elegir("u1", "1", "Equipo Falso"));
+  await assertFails(elegir("u1", "9"));
+});
+test("track: el admin libera una elección", async () => {
+  await prepTrack(abierto, [["u1", base({ estado: "aprobada" })]]);
+  await assertSucceeds(elegir("u1", "1"));
+  const a = env.authenticatedContext("adm", ADM).firestore();
+  const b = writeBatch(a);
+  b.delete(doc(a, "eleccionesTrack", "u1"));
+  b.set(doc(a, "eleccionCupos", "1"), { ocupados: 0 });
+  await assertSucceeds(b.commit());
+  await assertSucceeds(elegir("u1", "1"));
+});
+test("track: sin cupo en config se usa 23 por reto", async () => {
+  await prepTrack({ eleccionTrackDesde: abierto.eleccionTrackDesde }, [["u1", base({ estado: "aprobada" })]]);
+  await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), "eleccionCupos", "2"), { ocupados: 22 }); });
+  await assertSucceeds(elegir("u1", "2"));
+  await prepTrack({ eleccionTrackDesde: abierto.eleccionTrackDesde }, [["u2", base({ uid: "u2", estado: "aprobada", nombreEquipo: "Otro" })]]);
+  await assertFails(elegir("u2", "2", "Otro"));
+});

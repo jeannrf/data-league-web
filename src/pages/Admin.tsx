@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { arrayUnion, collection, doc, getDoc, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
+import { Timestamp, arrayUnion, collection, doc, getDoc, increment, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 import Shell from "../components/Shell";
 // El panel usa su propia sesión y su propia conexión (adminDb): la cuenta personal del navegador no cambia.
 import { adminDb as db, firebaseConfigured } from "../lib/firebase";
 import { entrarAdmin, salirAdmin, useAdminSession } from "../lib/adminSession";
-import { EDICION, eventos, type Jornada } from "../config";
+import { CUPO_RETO, EDICION, ELECCION_TRACK_DESDE, eventos, retos, type Jornada } from "../config";
+import { useConfigTrack, useElecciones, useOcupados, type Eleccion } from "../lib/track";
 import { ESTADOS, ESTADOS_EXPERTO, ESTADOS_SPONSOR, descargarXlsx, estadoDe, estadoTexto, soloEquipos, fecha, filasPersonas, type Post, type ExpertoDoc, type SponsorDoc } from "../lib/admin";
 import { avisoBase, correoConfigurado, enviarAviso, enviarCorreoEstado, pausa, personalizar, redactar, tieneCorreo, type EstadoConCorreo } from "../lib/correo";
 import { tiposApoyo } from "../lib/sponsor";
@@ -595,6 +596,88 @@ function Jornadas({ items }: { items: Inscripcion[] }) {
   );
 }
 
+/* ---------- elección de tracks ---------- */
+function Tracks({ posts }: { posts: Post[] }) {
+  const cfg = useConfigTrack(db);
+  const ocupados = useOcupados(db);
+  const elecciones = useElecciones(db);
+  const [cupo, setCupo] = useState("");
+  const [msg, setMsg] = useState("");
+  const aprobados = posts.filter((p) => p.modo === "equipo" && p.estado === "aprobada");
+  const sugerido = Math.ceil(aprobados.length / retos.length) || CUPO_RETO;
+  const nombreTrack = (id: string) => retos.find((t) => t.id === id)?.nombre ?? id;
+  const sinElegir = aprobados.filter((p) => !elecciones.some((e) => e.uid === p.id));
+
+  async function guardarCfg(datos: Record<string, unknown>, ok: string) {
+    if (!db) return;
+    try { await setDoc(doc(db, "config", EDICION), datos, { merge: true }); setMsg(ok); }
+    catch { setMsg("No se pudo guardar."); }
+  }
+  async function liberar(e: Eleccion) {
+    if (!db || !window.confirm(`¿Liberar el track de «${e.nombreEquipo}»? Podrá volver a elegir.`)) return;
+    const b = writeBatch(db);
+    b.delete(doc(db, "eleccionesTrack", e.uid));
+    b.set(doc(db, "eleccionCupos", e.track), { ocupados: increment(-1) }, { merge: true });
+    try { await b.commit(); setMsg(`Se liberó el track de «${e.nombreEquipo}».`); } catch { setMsg("No se pudo liberar."); }
+  }
+
+  async function borrarTodo() {
+    if (!db || !window.confirm(`¿Borrar las ${elecciones.length} elecciones y dejar todos los cupos en 0? Úsalo solo para limpiar pruebas.`)) return;
+    const b = writeBatch(db);
+    elecciones.forEach((e) => b.delete(doc(db!, "eleccionesTrack", e.uid)));
+    retos.forEach((t) => b.delete(doc(db!, "eleccionCupos", t.id)));
+    try { await b.commit(); setMsg("Elecciones borradas y cupos en 0."); } catch { setMsg("No se pudieron borrar las elecciones."); }
+  }
+  const programada = cfg.desde.getTime() === ELECCION_TRACK_DESDE.getTime();
+
+  return (
+    <div>
+      <div className="mb-6 flex flex-wrap items-center gap-3 border border-line p-4">
+        <span className="font-bold text-ink">Pruebas:</span>
+        <button type="button" className="btn adm-btn" onClick={() => void guardarCfg({ eleccionTrackDesde: serverTimestamp(), eleccionTrackCerrada: false }, "Elección abierta desde ahora. Los líderes aprobados ya ven el botón.")}>Abrir ahora</button>
+        <button type="button" className="btn btn-ghost adm-btn" disabled={programada} onClick={() => void guardarCfg({ eleccionTrackDesde: Timestamp.fromDate(ELECCION_TRACK_DESDE) }, "Apertura programada de nuevo para la hora oficial.")}>Volver a la hora oficial ({ELECCION_TRACK_DESDE.toLocaleString("es-PE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })})</button>
+        <button type="button" className="btn btn-ghost btn-danger adm-btn" disabled={!elecciones.length && !Object.keys(ocupados).length} onClick={() => void borrarTodo()}>Borrar todas las elecciones</button>
+      </div>
+      <div className="mb-6 grid gap-2">
+        <p className="text-ink">Apertura: <b>{cfg.desde.toLocaleString("es-PE", { dateStyle: "full", timeStyle: "short" })}</b> · Estado: <b className={cfg.cerrada ? "text-danger" : "text-accent"}>{cfg.cerrada ? "Cerrada" : Date.now() >= cfg.desde.getTime() ? "Abierta" : "Programada"}</b></p>
+        <p className="text-ink">Equipos aprobados: <b>{aprobados.length}</b> · Ya eligieron: <b>{elecciones.length}</b> · Cupo por reto: <b className={cfg.cupo > 0 ? "" : "text-danger"}>{cfg.cupo}</b></p>
+      </div>
+      <div className="mb-6 flex flex-wrap items-end gap-3">
+        <div className="field">
+          <label htmlFor="cupo">Cupo por reto</label>
+          <input id="cupo" type="number" min={1} className="adm-input" placeholder={String(sugerido || "")} value={cupo} onChange={(e) => setCupo(e.target.value)} />
+        </div>
+        <button type="button" className="btn adm-btn" disabled={!(Number(cupo) >= 1)} onClick={() => void guardarCfg({ cupoTrack: Math.floor(Number(cupo)) }, "Cupo guardado.")}>Guardar cupo</button>
+        <span className="text-[0.9rem] text-muted">Sugerido: {sugerido} ({aprobados.length} equipos ÷ {retos.length} retos).</span>
+        <button type="button" className="btn btn-ghost adm-btn" onClick={() => void guardarCfg({ eleccionTrackCerrada: !cfg.cerrada }, cfg.cerrada ? "Elección reabierta." : "Elección cerrada.")}>{cfg.cerrada ? "Reabrir elección" : "Cerrar elección"}</button>
+      </div>
+      {msg && <p role="status" className="mb-3 text-ink">{msg}</p>}
+      <div className="adm-scroll">
+        <table className="adm-table">
+          <thead><tr><th>Reto</th><th>Ocupados</th><th>Equipos (en orden de llegada)</th></tr></thead>
+          <tbody>
+            {retos.map((t) => {
+              const eq = elecciones.filter((e) => e.track === t.id);
+              return (
+                <tr key={t.id}>
+                  <td><b>{t.id}</b> {t.nombre}</td>
+                  <td className="c">{ocupados[t.id] ?? 0}/{cfg.cupo || "?"}</td>
+                  <td>{eq.length ? eq.map((e) => (
+                    <span key={e.uid} className="mr-4 inline-flex items-center gap-2 whitespace-nowrap">{e.nombreEquipo} <span className="text-[0.8rem] text-muted">{fecha(e.creadoEn)}</span>
+                      <button type="button" className="link-btn link-danger text-[0.8rem]" onClick={() => void liberar(e)} aria-label={`Liberar el track de ${e.nombreEquipo}`}>liberar</button>
+                    </span>)) : <span className="text-soft">—</span>}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {sinElegir.length > 0 && <p className="mt-6 text-[0.95rem] text-muted"><b className="text-ink">Sin elegir ({sinElegir.length}):</b> {sinElegir.map((p) => p.nombreEquipo).join(" · ")}</p>}
+      {elecciones.some((e) => !aprobados.some((p) => p.id === e.uid)) && <p className="mt-3 text-[0.9rem] text-danger">Hay elecciones de equipos que ya no están aprobados: {elecciones.filter((e) => !aprobados.some((p) => p.id === e.uid)).map((e) => `${e.nombreEquipo} (${nombreTrack(e.track)})`).join(", ")}.</p>}
+    </div>
+  );
+}
+
 /* ---------- acceso: solo la contraseña de administrador ---------- */
 function Login() {
   const [pass, setPass] = useState("");
@@ -622,7 +705,7 @@ function Login() {
 /* ---------- página ---------- */
 export default function Admin() {
   const { user, loading } = useAdminSession();
-  const [tab, setTab] = useState<"post" | "spon" | "men" | "jur" | "ev">("post");
+  const [tab, setTab] = useState<"post" | "spon" | "men" | "jur" | "ev" | "trk">("post");
   const [insc, setInsc] = useState<Inscripcion[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
   const [spons, setSpons] = useState<SponsorDoc[]>([]);
@@ -663,9 +746,10 @@ export default function Admin() {
         <button role="tab" aria-selected={tab === "men"} onClick={() => setTab("men")}>Mentores ({mentores.length})</button>
         <button role="tab" aria-selected={tab === "jur"} onClick={() => setTab("jur")}>Jurados ({jurados.length})</button>
         <button role="tab" aria-selected={tab === "ev"} onClick={() => setTab("ev")}>Jornadas ({insc.length})</button>
+        <button role="tab" aria-selected={tab === "trk"} onClick={() => setTab("trk")}>Elección de reto</button>
       </div>
       {error && <p className="err mb-4" role="alert">{error}</p>}
-      <div className="mt-6">{tab === "post" ? <Postulaciones posts={posts} /> : tab === "spon" ? <Sponsors items={spons} /> : tab === "men" ? <Expertos key="men" rol="mentor" items={mentores} /> : tab === "jur" ? <Expertos key="jur" rol="jurado" items={jurados} /> : <Jornadas items={insc} />}</div>
+      <div className="mt-6">{tab === "post" ? <Postulaciones posts={posts} /> : tab === "spon" ? <Sponsors items={spons} /> : tab === "men" ? <Expertos key="men" rol="mentor" items={mentores} /> : tab === "jur" ? <Expertos key="jur" rol="jurado" items={jurados} /> : tab === "trk" ? <Tracks posts={posts} /> : <Jornadas items={insc} />}</div>
     </>
   );
 

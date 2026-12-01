@@ -9,6 +9,7 @@ import Experto from "./pages/Experto";
 import Admin from "./pages/Admin";
 import Eventos from "./pages/Eventos";
 import Cuenta from "./pages/Cuenta";
+import ElegirTrack from "./pages/ElegirTrack";
 const Tipografias = lazy(() => import("./pages/Tipografias"));
 
 export default function App() {
@@ -24,6 +25,7 @@ export default function App() {
           <Route path="/jurado" element={<Experto key="jurado" rol="jurado" />} />
           <Route path="/eventos" element={<Eventos />} />
           <Route path="/cuenta" element={<Cuenta />} />
+          <Route path="/elegir-track" element={<ElegirTrack />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/tipografias" element={<Suspense fallback={null}><Tipografias /></Suspense>} />
           <Route path="*" element={<Landing />} />

@@ -14,6 +14,26 @@ export const JURADOS_ABIERTO = false;
 /** 29/11/2026 23:59:59, hora de Perú (UTC−5). */
 export const FECHA_LIMITE = new Date("2026-11-29T23:59:59-05:00");
 
+/**
+ * Elección de track: desde esta hora aparece el botón «Elige tu track» a los líderes de equipos aprobados.
+ * Las reglas de Firestore usan la misma hora (o config/2026-uni.eleccionTrackDesde si el admin la cambia).
+ */
+export const ELECCION_TRACK_DESDE = new Date("2026-12-01T12:30:00-05:00");
+
+/** Cupo máximo de equipos por reto si el admin no define otro (67 equipos ÷ 3 retos → 23). */
+export const CUPO_RETO = 23;
+
+/** Repositorio oficial de los retos: bases, guías, diccionario de datos y plantillas de envío. */
+export const REPO_RETOS = "https://github.com/isdextre/dataleague-2026";
+export const BASES_RETOS = "https://github.com/isdextre/dataleague-2026/blob/main/BASES-DATATHON/Bases%20oficiales%20Data%20League%202026.pdf";
+
+/** Los tres retos de la datathon (repo isdextre/dataleague-2026). Son lo que eligen los líderes. */
+export const retos = [
+  { id: "1", nombre: "Anticipa quién tomará un crédito", descripcion: "Predice la probabilidad de que cada cliente tome un crédito el próximo mes.", metrica: "ROC-AUC · mayor es mejor", plantilla: "https://github.com/isdextre/dataleague-2026/blob/main/datos/plantilla_envio_reto1.csv", kaggle: "https://www.kaggle.com/competitions/data-league-2026-reto-1-anticipa-quien-tomara-un-credito" },
+  { id: "2", nombre: "Identifica los perfiles con mayor demanda", descripcion: "Predice la proporción de clientes de cada perfil que recibirá crédito.", metrica: "MAE · menor es mejor", plantilla: "https://github.com/isdextre/dataleague-2026/blob/main/datos/plantilla_envio_reto2.csv", kaggle: "https://www.kaggle.com/competitions/data-league-2026-reto-2-perfiles-con-mayor-demanda" },
+  { id: "3", nombre: "Estima el tamaño de la oportunidad", descripcion: "Predice cuántos clientes de cada lote recibirán crédito el mes siguiente.", metrica: "MAE · menor es mejor", plantilla: "https://github.com/isdextre/dataleague-2026/blob/main/datos/plantilla_envio_reto3.csv", kaggle: "https://www.kaggle.com/competitions/data-league-2026-reto-3-volumen" },
+] as const;
+
 export const tracks = [
   { id: "01", nombre: "Estado, Economía y Sociedad", descripcion: "Datos para entender y mejorar lo público, la economía y la vida en comunidad." },
   { id: "02", nombre: "Salud, Vida y Bienestar", descripcion: "Datos al servicio de la salud y del bienestar de las personas." },

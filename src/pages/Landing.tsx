@@ -7,6 +7,9 @@ import Ambient from "../components/Ambient";
 import { useNavigate, Link } from "react-router";
 import AuthModal from "../components/AuthModal";
 import { useAuth } from "../lib/auth";
+import BotonTrack from "../components/BotonTrack";
+import BandaReto from "../components/BandaReto";
+import ModalReto from "../components/ModalReto";
 import { FECHA_LIMITE, POSTULACION_ABIERTA, aliados, cronograma, faq, requisitos, tracks } from "../config";
 
 function Wordmark({ className = "" }: { className?: string }) {
@@ -40,7 +43,12 @@ function AccountButton({ onNavigate, block }: { onNavigate?: () => void; block?:
   const [open, setOpen] = useState(false);
   if (loading) return null;
   const cls = `btn btn-ghost btn-sm no-underline${block ? " w-full" : ""}`;
-  if (user) return <Link to="/cuenta" onClick={onNavigate} className={cls}>Mi cuenta</Link>;
+  if (user) return (
+    <>
+      <BotonTrack onNavigate={onNavigate} className={`btn btn-sm no-underline${block ? " w-full" : ""}`} />
+      <Link to="/cuenta" onClick={onNavigate} className={cls}>Mi cuenta</Link>
+    </>
+  );
   return (
     <>
       <button type="button" className={cls} onClick={() => setOpen(true)}>Iniciar sesión</button>
@@ -90,7 +98,7 @@ function Nav() {
             ))}
             <Link to="/eventos" onClick={() => setOpen(false)} className="display border-b border-line py-5 text-[2.25rem] no-underline">Eventos</Link>
           </nav>
-          <div className="mt-10"><AccountButton onNavigate={() => setOpen(false)} block /></div>
+          <div className="mt-10 grid gap-3"><AccountButton onNavigate={() => setOpen(false)} block /></div>
           <p className="mt-6 text-sm font-bold uppercase tracking-wide text-accent">Cierre: 29 de noviembre, 23:59</p>
         </div>
       )}
@@ -117,11 +125,13 @@ function Hero() {
       </div>
       <div id="band" className="relative z-10 border-t border-line">
         <div className="wrap flex flex-col gap-4 py-5 md:py-6 lg:flex-row lg:items-center lg:justify-between lg:gap-10">
-          <div>
-            <p className="text-[0.8rem] font-black uppercase tracking-[0.16em] text-muted">Cierre de postulaciones</p>
-            <p className="display mt-1 text-[clamp(1.4rem,3.4vw,2rem)] leading-none">29 de noviembre · 23:59</p>
-          </div>
-          <Countdown />
+          {Date.now() > FECHA_LIMITE.getTime() ? <BandaReto /> : (<>
+            <div>
+              <p className="text-[0.8rem] font-black uppercase tracking-[0.16em] text-muted">Cierre de postulaciones</p>
+              <p className="display mt-1 text-[clamp(1.4rem,3.4vw,2rem)] leading-none">29 de noviembre · 23:59</p>
+            </div>
+            <Countdown />
+          </>)}
         </div>
       </div>
     </section>
@@ -445,6 +455,7 @@ export default function Landing() {
         <Faq />
       </main>
       <Footer />
+      <ModalReto />
     </div>
   );
 }

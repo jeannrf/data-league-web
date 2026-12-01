@@ -476,3 +476,44 @@ html { scroll-padding-top: 4.5rem; }
 .acc-date b { font-size: 1.4rem; line-height: 1; color: var(--color-ink); letter-spacing: 0; }
 
 @media (min-width: 700px) { .summary .sum-row { padding: 0.4rem 0; } .summary .sum-row dd { font-size: 1rem; } .summary .sum-row dt { font-size: 0.85rem; } }
+
+/* Elección de track: tablero de vacantes en vivo */
+.trk-board { display: grid; gap: 1rem; }
+@media (min-width: 960px) { .trk-board { grid-template-columns: repeat(3, 1fr); } }
+.trk-board > li { display: flex; }
+.trk-card { display: flex; flex-direction: column; border: 1px solid var(--color-line); background: rgb(255 255 255 / 0.025); transition: border-color 150ms, background 150ms, opacity 300ms; }
+.trk-pick { display: flex; flex: 1; flex-direction: column; gap: 1rem; width: 100%; padding: 1.25rem; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+button.trk-pick { cursor: pointer; transition: transform 200ms var(--ease-out-expo); }
+.trk-card:has(button.trk-pick:hover:not(:disabled)) { border-color: var(--color-accent); }
+button.trk-pick:disabled { cursor: default; }
+.trk-card.is-sel { border-color: var(--color-accent); background: rgb(255 222 65 / 0.07); box-shadow: inset 0 4px 0 var(--color-accent); }
+.trk-card.is-full:not(.is-sel) .trk-pick { opacity: 0.4; }
+.trk-links { display: flex; flex-wrap: wrap; gap: 0.4rem 1.25rem; padding: 0.85rem 1.25rem; border-top: 1px solid var(--color-line); font-size: 0.9rem; font-weight: 700; }
+.trk-links a, .trk-info a { color: var(--color-primary-text); }
+.trk-links a:hover, .trk-info a:hover { color: var(--color-accent); }
+.trk-info { display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem; margin-top: 1.25rem; padding: 0.9rem 1.1rem; border-left: 3px solid var(--color-primary); background: rgb(65 98 255 / 0.08); font-weight: 700; }
+.trk-info > span { color: var(--color-ink); }
+.trk-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.trk-num { font-size: 3rem; line-height: 0.9; color: var(--color-primary-text); }
+.trk-vac { display: flex; align-items: baseline; gap: 0.35rem; text-align: right; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--color-muted); }
+.trk-libres { display: inline-block; font-size: 2.6rem; line-height: 1; color: var(--color-ink); }
+.trk-card.is-low .trk-libres, .trk-warn { color: var(--color-danger); }
+.trk-de { font-weight: 700; }
+.trk-bar { display: block; height: 8px; background: var(--color-line); overflow: hidden; margin-top: auto; }
+.trk-bar > span { display: block; height: 100%; background: var(--color-primary); transition: width 600ms var(--ease-out-expo); }
+.trk-card.is-low .trk-bar > span { background: var(--color-danger); }
+.trk-card.is-full .trk-bar > span { background: var(--color-muted); }
+.trk-warn { font-size: 0.8rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em; animation: trk-blink 1.2s ease-in-out infinite; }
+.trk-teams { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.trk-teams > span { padding: 0.15rem 0.5rem; font-size: 0.78rem; border: 1px solid var(--color-line); color: var(--color-soft); animation: trk-in 400ms var(--ease-out-expo); }
+.trk-teams > span.is-me { border-color: var(--color-accent); color: var(--color-accent); }
+.trk-pop { animation: trk-pop 600ms var(--ease-out-expo); }
+.trk-confirm { position: sticky; bottom: 0; z-index: 5; margin-top: 1.5rem; padding: 1rem 0; background: linear-gradient(to top, var(--color-bg) 70%, transparent); }
+.trk-feed { margin-top: 0.75rem; display: grid; gap: 0.4rem; }
+.trk-feed > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; animation: trk-in 400ms var(--ease-out-expo); }
+.trk-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-accent); margin-right: 0.25rem; }
+.trk-feed > li:first-child .trk-dot { animation: trk-blink 1.2s ease-in-out infinite; }
+@keyframes trk-pop { 0% { transform: scale(1.5); color: var(--color-accent); } 100% { transform: scale(1); } }
+@keyframes trk-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes trk-blink { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .trk-pop, .trk-warn, .trk-teams > span, .trk-feed > li, .trk-feed > li:first-child .trk-dot { animation: none; } .trk-bar > span { transition: none; } }
